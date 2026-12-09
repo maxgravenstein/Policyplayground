@@ -124,3 +124,15 @@ def test_baseline_cache_key_includes_skipped_values(tmp_path):
     without_medicaid = _baseline_cache_key(data, YEAR, True, _skip(cfg))
     assert with_medicaid != without_medicaid
     assert with_medicaid == _baseline_cache_key(data, YEAR, True, ())
+
+
+def test_skip_medicaid_from_environment(monkeypatch):
+    # tools/run_v3.sh sets FLATUBI_SKIP_MEDICAID=1 on a machine with too little memory.
+    from flatubi.config import load_config
+    from flatubi.run import _skip
+
+    cfg = load_config(ROOT / "configs" / "v3.yaml")
+    monkeypatch.delenv("FLATUBI_SKIP_MEDICAID", raising=False)
+    assert _skip(cfg) == ()
+    monkeypatch.setenv("FLATUBI_SKIP_MEDICAID", "1")
+    assert _skip(cfg) == ("medicaid",)

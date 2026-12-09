@@ -10,6 +10,9 @@
 #
 # Each stage writes outputs/v3/<stage>_2026/. The first stage also builds the
 # baseline (cached in outputs/.cache/). The script stops on the first error.
+# Medicaid needs more than 16 GB. On a machine with less than 30 GB of memory,
+# the script skips Medicaid (FLATUBI_SKIP_MEDICAID=1), because a Medicaid
+# simulation that runs out of memory can crash the whole machine.
 # If poverty rises from step 4 to step 5, it prints a warning and goes on, so
 # that the run always gives results for all seven stages.
 # It never passes --no-mtr: the behavior module needs the MTRs later.
@@ -41,6 +44,14 @@ exec > >(tee -a "$LOG") 2>&1
 
 echo "=== run_v3.sh started $(date '+%Y-%m-%d %H:%M:%S') (rerun=$RERUN) ==="
 echo "starting" > "$STAGE_FILE"
+
+MEM_GB=$(awk '/^MemTotal:/ {printf "%.0f", $2 / 1e6}' /proc/meminfo)
+if [ "$MEM_GB" -lt 30 ]; then
+  export FLATUBI_SKIP_MEDICAID=1
+  echo "Memory: $MEM_GB GB. Medicaid needs more than 16 GB, so this run skips it (FLATUBI_SKIP_MEDICAID=1)."
+else
+  echo "Memory: $MEM_GB GB. Medicaid is computed if configs/v3.yaml does not skip it."
+fi
 
 # Heartbeat every 5 minutes: time, stage and memory. The output also keeps
 # the codespace from going idle.
@@ -93,7 +104,7 @@ with open(sys.argv[1], "rb") as f:
     res = pickle.load(f)
 missing = set(res.baseline.meta.get("not_computed", [])) | set(res.reform.meta.get("not_computed", []))
 if "medicaid" in missing:
-    print("Medicaid: not computed (not enough memory, or skip_medicaid: true)")
+    print("Medicaid: not computed (skipped for low memory, skip_medicaid: true, or out of memory)")
 else:
     print("Medicaid: computed")
 EOF

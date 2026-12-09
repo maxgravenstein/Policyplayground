@@ -11,6 +11,7 @@ from __future__ import annotations
 import gc
 import hashlib
 import json
+import os
 import pickle
 import time
 from dataclasses import dataclass, field
@@ -444,7 +445,11 @@ def _baseline_cache_key(path: Path, year: int, mtr: bool, skip: tuple = ()) -> s
 
 
 def _skip(cfg: dict[str, Any]) -> tuple:
-    return ("medicaid",) if cfg.get("run", {}).get("skip_medicaid") else ()
+    """Values not computed: Medicaid if the config skips it, or if the
+    environment variable FLATUBI_SKIP_MEDICAID=1 is set (tools/run_v3.sh sets
+    it on a machine with too little memory for Medicaid)."""
+    skip = cfg.get("run", {}).get("skip_medicaid") or os.environ.get("FLATUBI_SKIP_MEDICAID") == "1"
+    return ("medicaid",) if skip else ()
 
 
 def _isolate(cfg: dict[str, Any]) -> bool:
