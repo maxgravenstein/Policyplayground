@@ -24,6 +24,11 @@ The model is **static and annual**: each stage is a one-year snapshot of the
 The v3 runs pay the employer payroll tax that the reform removes to workers
 as higher wages. The v2 runs do not (see "Employer payroll tax" below).
 
+The v3 results are from before the step 5 fix (spec v3, Section 13, item 7):
+in them, poverty still rises from step 4 to step 5, and Medicaid is not
+computed. A new run with the fix is still to do (see "Run on GitHub
+Codespaces" below).
+
 ## The design (spec v3)
 
 The current design is [`docs/SPEC_v3.md`](docs/SPEC_v3.md). Spec v2 is
@@ -144,7 +149,9 @@ codespace is created, so the first run does not wait for it).
 1. **Before you create the codespace**, set the default idle timeout to 240
    minutes: GitHub Settings > Codespaces > Default idle timeout. The setting
    applies only to codespaces that you create after you change it.
-2. Create the codespace on this branch. Choose the **8-core, 32 GB** machine.
+2. Create the codespace: on the repository page, Code > Codespaces > ... >
+   New with options. Choose the branch with this setup (the default branch,
+   after the merge) and the **8-core, 32 GB** machine.
 3. Start the run, and follow the log:
 
    ```bash
@@ -163,18 +170,24 @@ codespace is created, so the first run does not wait for it).
    about 25 minutes per stage on 4 CPUs. A codespace stops after 12 hours at
    most.
 5. After phase 1, the log says whether Medicaid was computed. If it says
-   "not computed", the machine needs more memory: use the 16-core, 64 GB
-   machine, or set `run.skip_medicaid: true` in `configs/v3.yaml`.
+   "not computed", the machine needs more memory. Create a **new** codespace
+   with the 16-core, 64 GB machine: the old codespace has the baseline
+   without Medicaid in its cache, so a larger machine alone does not help.
+   Or set `run.skip_medicaid: true` in `configs/v3.yaml`.
 6. At the end, the script writes `outputs/v3/stages.md` and packs all
    `result.pkl` files (not in git) into `outputs/v3_results_<date>.tar.gz`.
    **Before you delete the codespace**, download that file (right-click it in
-   the file list > Download, or upload it to a GitHub release as the script
-   offers), and commit and push the output tables in `outputs/v3/`.
+   the file list > Download, or upload it to a GitHub release with the
+   command at the end of `run.log`). Then commit and push `outputs/v3/`: the
+   tables, `stages.md` and `run.log` (`result.pkl` is not in git).
+
+`run.log` keeps earlier attempts: the script adds to it. To start a fresh
+log, delete `outputs/v3/run.log` before you start the script.
 
 ## Tests
 
 ```bash
-pytest tests/test_v3.py           # 9 single-household tests of the v3 rules, and the baseline cache key
+pytest tests/test_v3.py           # 8 single-household tests of the v3 rules, and 1 test of the baseline cache key
 pytest tests/test_v2.py           # 12 single-household tests of the v2 rules
 pytest tests/test_households.py   # 17 single-household tests of the original spec
 pytest tests/test_outputs.py      # 7 tests of the output tables on a made-up population, seconds
@@ -237,6 +250,7 @@ See the "Limits" section of each report and of each SUMMARY.md, and
 - Survey data under-reports top incomes.
 - The data has no inheritances.
 - Business tax is outside the microsimulation.
-- Medicaid is not computed on Populace on a machine with less than 32 GB.
+- Medicaid needs more than 15 GB on Populace. The current v3 results do not
+  include it.
 - Populace has no employer health premiums, so the v2 and v3 configs
   impute them.
