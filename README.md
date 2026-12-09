@@ -79,10 +79,12 @@ The first run downloads the data from Hugging Face. The network must allow
 
 A Populace run needs about 13 GB of RAM per simulation. Each simulation runs
 in its own process (`run.isolate_simulations`), so that memory is given back
-between simulations. Medicaid needs more than 15 GB on Populace.
-`configs/v3.yaml` computes it (`run.skip_medicaid: false`), so use a 32 GB
-machine. If a machine runs out of memory for it, the run goes on and the
-report says "not computed". `configs/v2.yaml` skips it.
+between simulations. Medicaid needs more than 16 GB on Populace.
+`configs/v3.yaml` computes it (`run.skip_medicaid: false`), so use a machine
+with 32 GB or more. On a smaller machine, set `FLATUBI_SKIP_MEDICAID=1` to
+skip it: a Medicaid simulation that runs out of memory can crash the whole
+machine. `tools/run_v3.sh` does this for you. `configs/v2.yaml` skips
+Medicaid.
 
 ## Use
 
@@ -141,17 +143,25 @@ employee and employer payroll taxes, in the baseline and in the reform.
 
 ## Run on GitHub Codespaces
 
-All seven v3 stages need a machine with more memory than a cloud session has.
-A codespace with 32 GB can run them. `.devcontainer/devcontainer.json` sets
-it up: Python 3.11, the package, and the Populace data (downloaded when the
-codespace is created, so the first run does not wait for it).
+A codespace can run all seven v3 stages. `.devcontainer/devcontainer.json`
+sets it up: Python 3.11, the package, and the Populace data (downloaded when
+the codespace is created, so the first run does not wait for it).
+
+Machine size:
+- **4-core, 16 GB:** runs all stages, but without Medicaid. `tools/run_v3.sh`
+  sees the small memory and skips Medicaid. Personal accounts usually have
+  this machine.
+- **8-core, 32 GB or 16-core, 64 GB:** also computes Medicaid. GitHub does
+  not give these machines to all personal accounts. To get them, ask GitHub
+  Support (github.com/support) to enable larger Codespaces machine types for
+  your account.
 
 1. **Before you create the codespace**, set the default idle timeout to 240
    minutes: GitHub Settings > Codespaces > Default idle timeout. The setting
    applies only to codespaces that you create after you change it.
 2. Create the codespace: on the repository page, Code > Codespaces > ... >
    New with options. Choose the branch with this setup (the default branch,
-   after the merge) and the **8-core, 32 GB** machine.
+   after the merge) and the largest machine in the list.
 3. Start the run, and follow the log:
 
    ```bash
@@ -161,7 +171,8 @@ codespace is created, so the first run does not wait for it).
 
    The script runs phase 1, step 4 and step 5 first, then steps 1-3 and the
    long run. It prints a heartbeat line every 5 minutes, with the memory in
-   use. It stops on the first error. After step 5 it shows total, child and
+   use. It first prints the machine's memory, and whether Medicaid is
+   skipped. It stops on the first error. After step 5 it shows total, child and
    65+ poverty at steps 4 and 5. If poverty still rises at step 5, it prints
    a warning after step 5 and again at the end. But it goes on, so you always
    get results for all seven stages. If you start it again, it skips the stages
@@ -169,11 +180,10 @@ codespace is created, so the first run does not wait for it).
 4. Time: about 1 hour for the first stage (it also builds the baseline), then
    about 25 minutes per stage on 4 CPUs. A codespace stops after 12 hours at
    most.
-5. After phase 1, the log says whether Medicaid was computed. If it says
-   "not computed", the machine needs more memory. Create a **new** codespace
-   with the 16-core, 64 GB machine: the old codespace has the baseline
-   without Medicaid in its cache, so a larger machine alone does not help.
-   Or set `run.skip_medicaid: true` in `configs/v3.yaml`.
+5. After phase 1, the log says whether Medicaid was computed. On a 16 GB
+   machine it says "not computed": this is expected. To get Medicaid, run
+   again in a **new** codespace with 32 GB or more: the old codespace has the
+   baseline without Medicaid in its cache.
 6. At the end, the script writes `outputs/v3/stages.md` and packs all
    `result.pkl` files (not in git) into `outputs/v3_results_<date>.tar.gz`.
    **Before you delete the codespace**, download that file (right-click it in
@@ -187,7 +197,7 @@ log, delete `outputs/v3/run.log` before you start the script.
 ## Tests
 
 ```bash
-pytest tests/test_v3.py           # 8 single-household tests of the v3 rules, and 1 test of the baseline cache key
+pytest tests/test_v3.py           # 8 single-household tests of the v3 rules, and 2 tests of the Medicaid skip
 pytest tests/test_v2.py           # 12 single-household tests of the v2 rules
 pytest tests/test_households.py   # 17 single-household tests of the original spec
 pytest tests/test_outputs.py      # 7 tests of the output tables on a made-up population, seconds
@@ -250,7 +260,7 @@ See the "Limits" section of each report and of each SUMMARY.md, and
 - Survey data under-reports top incomes.
 - The data has no inheritances.
 - Business tax is outside the microsimulation.
-- Medicaid needs more than 15 GB on Populace. The current v3 results do not
+- Medicaid needs more than 16 GB on Populace. The current v3 results do not
   include it.
 - Populace has no employer health premiums, so the v2 and v3 configs
   impute them.
