@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Run all spec v3 stages on Populace data, one after the other.
 #
-# Usage: tools/run_v3.sh [--force] [--rerun]
-#   --force   go on after step 5 even if poverty rises from step 4 to step 5
+# Usage: tools/run_v3.sh [--rerun]
 #   --rerun   run a stage again even if it already has a result.pkl
 #
 # In a codespace, start it in the background and follow the log:
@@ -11,18 +10,19 @@
 #
 # Each stage writes outputs/v3/<stage>_2026/. The first stage also builds the
 # baseline (cached in outputs/.cache/). The script stops on the first error.
+# If poverty rises from step 4 to step 5, it prints a warning and goes on, so
+# that the run always gives results for all seven stages.
 # It never passes --no-mtr: the behavior module needs the MTRs later.
 
 set -euo pipefail
 
-FORCE=0
 RERUN=0
+STEP5_WARNING=
 for arg in "$@"; do
   case "$arg" in
-    --force) FORCE=1 ;;
     --rerun) RERUN=1 ;;
-    -h|--help) sed -n 2,15p "$0"; exit 0 ;;
-    *) echo "Unknown option: $arg (use --force or --rerun)"; exit 2 ;;
+    -h|--help) sed -n 2,16p "$0"; exit 0 ;;
+    *) echo "Unknown option: $arg (use --rerun)"; exit 2 ;;
   esac
 done
 
@@ -39,7 +39,7 @@ mkdir -p "$OUT"
 # Everything goes to the screen and to the log.
 exec > >(tee -a "$LOG") 2>&1
 
-echo "=== run_v3.sh started $(date '+%Y-%m-%d %H:%M:%S') (force=$FORCE, rerun=$RERUN) ==="
+echo "=== run_v3.sh started $(date '+%Y-%m-%d %H:%M:%S') (rerun=$RERUN) ==="
 echo "starting" > "$STAGE_FILE"
 
 # Heartbeat every 5 minutes: time, stage and memory. The output also keeps
@@ -99,7 +99,8 @@ else:
 EOF
 }
 
-# Returns 1 if total poverty rises from step 4 to step 5.
+# Returns 3 if total poverty rises from step 4 to step 5 (any other non-zero
+# code is an error in the check itself).
 check_step5_poverty() {
   python - "$OUT/v3_step4_$YEAR/poverty.csv" "$OUT/v3_step5_$YEAR/poverty.csv" <<'EOF'
 import sys
@@ -110,7 +111,7 @@ print("SPM poverty (%)        step 4   step 5   change")
 for group, label in [("All people", "Total"), ("Children (under 18)", "Children"), ("People 65+", "65+")]:
     print(f"  {label:<20} {s4[group]:6.2f}   {s5[group]:6.2f}   {s5[group] - s4[group]:+6.2f}")
 # A rise of more than 0.05 points shows as at least 0.1 in the tables.
-sys.exit(1 if s5["All people"] - s4["All people"] > 0.05 else 0)
+sys.exit(3 if s5["All people"] - s4["All people"] > 0.05 else 0)
 EOF
 }
 
@@ -122,12 +123,14 @@ for stage in "${STAGES[@]}"; do
   if [ "$stage" = v3_step5 ]; then
     if check_step5_poverty; then
       echo "Poverty does not rise at step 5."
-    elif [ "$FORCE" -eq 1 ]; then
-      echo "WARNING: poverty still rises at step 5. Going on (--force)."
     else
-      echo "STOP: poverty still rises at step 5. Check the step 5 fix (spec v3, item 13.7)."
-      echo "To go on anyway: tools/run_v3.sh --force"
-      exit 1
+      code=$?
+      if [ "$code" -ne 3 ]; then
+        exit "$code"
+      fi
+      STEP5_WARNING="WARNING: poverty still rises from step 4 to step 5. Check the step 5 fix (spec v3, item 13.7)."
+      echo "$STEP5_WARNING"
+      echo "The run goes on, to give results for all stages."
     fi
   fi
 done
@@ -156,4 +159,8 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
   fi
 fi
 
+if [ -n "$STEP5_WARNING" ]; then
+  echo "$STEP5_WARNING"
+  echo "The step 4 and step 5 poverty table is in $LOG, after v3_step5."
+fi
 echo "=== run_v3.sh finished $(date '+%Y-%m-%d %H:%M:%S') ==="

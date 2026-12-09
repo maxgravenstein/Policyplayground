@@ -154,8 +154,10 @@ codespace is created, so the first run does not wait for it).
 
    The script runs phase 1, step 4 and step 5 first, then steps 1-3 and the
    long run. It prints a heartbeat line every 5 minutes, with the memory in
-   use. It stops on the first error, and if poverty still rises from step 4
-   to step 5 (`--force` goes on). If you start it again, it skips the stages
+   use. It stops on the first error. After step 5 it shows total, child and
+   65+ poverty at steps 4 and 5. If poverty still rises at step 5, it prints
+   a warning after step 5 and again at the end. But it goes on, so you always
+   get results for all seven stages. If you start it again, it skips the stages
    that already have a `result.pkl` (`--rerun` runs them again).
 4. Time: about 1 hour for the first stage (it also builds the baseline), then
    about 25 minutes per stage on 4 CPUs. A codespace stops after 12 hours at
