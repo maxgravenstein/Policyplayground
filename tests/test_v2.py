@@ -104,6 +104,17 @@ def test_step3_snap_counts_ubi():
     assert r3("snap").sum() < r1("snap").sum()
 
 
+def test_snap_and_wic_count_all_ubi():
+    # v2: SNAP and WIC count all UBI from step 1 (the v3 fix does not change v2).
+    tbs, _ = system("v2_step3")
+    params = tbs.parameters(f"{YEAR}-01-01")
+    assert "flatubi_ubi_counted_cont" in params.gov.usda.snap.income.sources.unearned
+    assert "flatubi_ubi_counted_cont" in params.gov.usda.wic.income.sources
+    r, _ = run({"p": {"age": 30, "employment_income": 20000}, "c1": {"age": 4}, "c2": {"age": 7}}, "v2_step3")
+    assert r("flatubi_ubi_counted_cont") == pytest.approx(r("flatubi_ubi"))
+    assert r("flatubi_ubi_counted_cont").sum() == pytest.approx(U * 3 / 5 + 2 * C)
+
+
 def test_longrun_social_security_gone_except_ssdi_above_ubi():
     r, _ = run({"a": {"age": 70, "social_security_retirement": 24000}}, "v2_longrun")
     assert r("social_security")[0] == 0

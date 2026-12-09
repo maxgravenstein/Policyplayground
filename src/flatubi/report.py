@@ -49,8 +49,8 @@ def v2_text(pol) -> str:
     if getattr(pol, "version", "v2") == "v3":
         text = text.replace("Spec v2", "Spec v3") + (
             f" v3 rules: earnings exemption ${pol.earnings_exemption:,.0f} per worker 18-64; EITC reduced by half "
-            f"of the partial UBI; SNAP and WIC count only the working-age UBI; continuing programs count "
-            f"{100 * pol.count_share:.0f}% of the child and senior UBI."
+            f"of the partial UBI; programs that count the UBI (SNAP, WIC, school meals, housing, ACA) count the "
+            f"working-age UBI and {100 * pol.count_share:.0f}% of the child and senior UBI."
         )
     return text
 

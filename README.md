@@ -24,6 +24,11 @@ The model is **static and annual**: each stage is a one-year snapshot of the
 The v3 runs pay the employer payroll tax that the reform removes to workers
 as higher wages. The v2 runs do not (see "Employer payroll tax" below).
 
+The v3 results are from before the step 5 fix (spec v3, Section 13, item 7):
+in them, poverty still rises from step 4 to step 5, and Medicaid is not
+computed. A new run with the fix is still to do (see "Run on GitHub
+Codespaces" below).
+
 ## The design (spec v3)
 
 The current design is [`docs/SPEC_v3.md`](docs/SPEC_v3.md). Spec v2 is
@@ -74,8 +79,10 @@ The first run downloads the data from Hugging Face. The network must allow
 
 A Populace run needs about 13 GB of RAM per simulation. Each simulation runs
 in its own process (`run.isolate_simulations`), so that memory is given back
-between simulations. Medicaid is not computed on Populace
-(`run.skip_medicaid`), because it needs more than 15 GB.
+between simulations. Medicaid needs more than 15 GB on Populace.
+`configs/v3.yaml` computes it (`run.skip_medicaid: false`), so use a 32 GB
+machine. If a machine runs out of memory for it, the run goes on and the
+report says "not computed". `configs/v2.yaml` skips it.
 
 ## Use
 
@@ -92,6 +99,9 @@ python -m flatubi report --config configs/v3.yaml --scenario v3_step3
 
 # Stage comparison table
 python tools/summary_v2.py outputs/v3 > outputs/v3/stages.md
+
+# All v3 stages, one after the other (log in outputs/v3/run.log)
+tools/run_v3.sh
 
 # Original spec (scenarios steady_state, phase1, custom)
 python -m flatubi run --config config.yaml --scenario phase1
@@ -129,11 +139,56 @@ In v2 and v3 runs, the marginal tax rate is the share of one more dollar of
 the employer's cost of pay that the worker does not keep. It includes
 employee and employer payroll taxes, in the baseline and in the reform.
 
+## Run on GitHub Codespaces
+
+All seven v3 stages need a machine with more memory than a cloud session has.
+A codespace with 32 GB can run them. `.devcontainer/devcontainer.json` sets
+it up: Python 3.11, the package, and the Populace data (downloaded when the
+codespace is created, so the first run does not wait for it).
+
+1. **Before you create the codespace**, set the default idle timeout to 240
+   minutes: GitHub Settings > Codespaces > Default idle timeout. The setting
+   applies only to codespaces that you create after you change it.
+2. Create the codespace: on the repository page, Code > Codespaces > ... >
+   New with options. Choose the branch with this setup (the default branch,
+   after the merge) and the **8-core, 32 GB** machine.
+3. Start the run, and follow the log:
+
+   ```bash
+   nohup tools/run_v3.sh &
+   tail -f outputs/v3/run.log
+   ```
+
+   The script runs phase 1, step 4 and step 5 first, then steps 1-3 and the
+   long run. It prints a heartbeat line every 5 minutes, with the memory in
+   use. It stops on the first error. After step 5 it shows total, child and
+   65+ poverty at steps 4 and 5. If poverty still rises at step 5, it prints
+   a warning after step 5 and again at the end. But it goes on, so you always
+   get results for all seven stages. If you start it again, it skips the stages
+   that already have a `result.pkl` (`--rerun` runs them again).
+4. Time: about 1 hour for the first stage (it also builds the baseline), then
+   about 25 minutes per stage on 4 CPUs. A codespace stops after 12 hours at
+   most.
+5. After phase 1, the log says whether Medicaid was computed. If it says
+   "not computed", the machine needs more memory. Create a **new** codespace
+   with the 16-core, 64 GB machine: the old codespace has the baseline
+   without Medicaid in its cache, so a larger machine alone does not help.
+   Or set `run.skip_medicaid: true` in `configs/v3.yaml`.
+6. At the end, the script writes `outputs/v3/stages.md` and packs all
+   `result.pkl` files (not in git) into `outputs/v3_results_<date>.tar.gz`.
+   **Before you delete the codespace**, download that file (right-click it in
+   the file list > Download, or upload it to a GitHub release with the
+   command at the end of `run.log`). Then commit and push `outputs/v3/`: the
+   tables, `stages.md` and `run.log` (`result.pkl` is not in git).
+
+`run.log` keeps earlier attempts: the script adds to it. To start a fresh
+log, delete `outputs/v3/run.log` before you start the script.
+
 ## Tests
 
 ```bash
-pytest tests/test_v3.py           # 8 single-household tests of the v3 rules
-pytest tests/test_v2.py           # 11 single-household tests of the v2 rules
+pytest tests/test_v3.py           # 8 single-household tests of the v3 rules, and 1 test of the baseline cache key
+pytest tests/test_v2.py           # 12 single-household tests of the v2 rules
 pytest tests/test_households.py   # 17 single-household tests of the original spec
 pytest tests/test_outputs.py      # 7 tests of the output tables on a made-up population, seconds
 pytest tests/test_aggregates.py   # 8 tests on saved original-spec runs (outputs/<scenario>_2026/result.pkl); skip if missing
@@ -171,10 +226,12 @@ src/flatubi/
     social_security.py   original spec: Social Security above the UBI
     datafix.py       data fix used in baseline and reform
 tools/
+  run_v3.sh          run all v3 stages, check step 5 poverty, pack the results
   summary_v2.py      stage comparison table for v2 and v3
   *_usc26.py         tax code measure
 tests/
 notebooks/explore.ipynb
+.devcontainer/       GitHub Codespaces setup
 docs/
   SPEC_v3.md, SPEC_v2.md   policy design
   API_NOTES.md       PolicyEngine API, parameter paths, data problems found
@@ -193,6 +250,7 @@ See the "Limits" section of each report and of each SUMMARY.md, and
 - Survey data under-reports top incomes.
 - The data has no inheritances.
 - Business tax is outside the microsimulation.
-- Medicaid is not computed on Populace.
+- Medicaid needs more than 15 GB on Populace. The current v3 results do not
+  include it.
 - Populace has no employer health premiums, so the v2 and v3 configs
   impute them.
