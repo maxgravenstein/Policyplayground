@@ -49,11 +49,12 @@ REMOVED_PROGRAM_VARIABLES = {
     "housing": ["housing_assistance", "spm_unit_capped_housing_subsidy"],
 }
 # Spec 9.2: programs that count the UBI as income (not SSI, not Medicaid),
-# with the UBI variable each one counts (spec v3: programs that end at step 5
-# count the working-age part only; continuing programs phase in the rest).
+# with the UBI variable each one counts. Spec v3: all of them count the
+# working-age part in full and phase in the child and senior part at 20% per
+# step (v2: all UBI).
 COUNT_UBI_LISTS = {
-    "gov.usda.snap.income.sources.unearned": "flatubi_ubi_counted_end",
-    "gov.usda.wic.income.sources": "flatubi_ubi_counted_end",
+    "gov.usda.snap.income.sources.unearned": "flatubi_ubi_counted_cont",
+    "gov.usda.wic.income.sources": "flatubi_ubi_counted_cont",
     "gov.usda.school_meals.income.sources": "flatubi_ubi_counted_cont",
     "gov.hud.annual_income.sources.unearned": "flatubi_ubi_counted_cont",
 }
@@ -161,23 +162,8 @@ def build_reform_v2(p: PolicyV2) -> type[Reform]:
                 working = working & (person("flatubi_ss_full", period) <= 0)
             return working * person("flatubi_ubi", period)
 
-    class flatubi_ubi_counted_end(Variable):
-        """UBI counted by programs that end at step 5 (SNAP, WIC).
-        v2: all UBI. v3: only the working-age part."""
-
-        value_type = float
-        entity = Person
-        definition_period = YEAR
-        unit = USD
-        label = "UBI counted by SNAP and WIC"
-
-        def formula(person, period, parameters):
-            if p.count_split:
-                return person("flatubi_ubi_working", period)
-            return person("flatubi_ubi", period)
-
     class flatubi_ubi_counted_cont(Variable):
-        """UBI counted by programs that continue (school meals, housing, ACA).
+        """UBI counted by programs (SNAP, WIC, school meals, housing, ACA).
         v2: all UBI. v3: the working-age part plus count_share (20% per step)
         of the child and senior UBI."""
 
@@ -185,7 +171,7 @@ def build_reform_v2(p: PolicyV2) -> type[Reform]:
         entity = Person
         definition_period = YEAR
         unit = USD
-        label = "UBI counted by continuing programs"
+        label = "UBI counted by programs"
 
         def formula(person, period, parameters):
             ubi = person("flatubi_ubi", period)
@@ -429,7 +415,6 @@ def build_reform_v2(p: PolicyV2) -> type[Reform]:
         flatubi_ubi,
         basic_income,
         flatubi_ubi_working,
-        flatubi_ubi_counted_end,
         flatubi_ubi_counted_cont,
         flatubi_earnings_exemption,
         flatubi_employer_health,

@@ -7,3 +7,6 @@ outputs/.cache/
 outputs/**/result.pkl
 .ipynb_checkpoints/
 .pytest_cache/
+outputs/*.tar.gz
+outputs/v3/.run_stage
+nohup.out

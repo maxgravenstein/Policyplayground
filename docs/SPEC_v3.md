@@ -1,9 +1,10 @@
 # Spec v3: Flat Tax + UBI, full design
 
-Status: design decisions as of 2026-11-15. This document replaces spec v2
+Status: design decisions as of 2026-12-09. This document replaces spec v2
 (`docs/SPEC_v2.md`, kept for reference) as the reference for the **policy**.
-Changes from v2 are marked **(v3)**. The model follows v2; the v3 changes are
-not yet modeled (Section 14).
+Changes from v2 are marked **(v3)**. The model uses the v2 code with the v3
+rules switched on: the v3 changes are modeled (results in Section 12.2, model
+status in Section 14.3).
 
 Marks used:
 - **Decided**: the user chose it.
@@ -21,7 +22,7 @@ poverty rose 5.1 points at step 1, low- and middle-income single workers lost
 
 | # | Change | Sections |
 |---|---|---|
-| 1 | Programs that end at step 5 (SNAP, TANF, WIC) count only the new working-age UBI. Programs that continue count the working-age UBI, and phase in the child and senior UBI at 20% per step. | 9.1, 9.2 |
+| 1 | All programs that count the UBI (SNAP, TANF, WIC and the programs that continue) count the new working-age UBI in full, and phase in the child and senior UBI at 20% per step. (An earlier v3 draft let SNAP, TANF and WIC never count the child and senior UBI. That caused the step 5 poverty bump; see Section 13, item 7.) | 9.1, 9.2 |
 | 2 | Phase 2 EITC: reduced by **half** of the partial UBI of the tax unit's adults, instead of "higher of". | 6 |
 | 3 | Phase 1: the EITC for workers without children stays at today's amounts. An expansion was considered and dropped once the earnings exemption (6) was added. | 6 |
 | 4 | Inheritance revenue and the savings from the 5-year wait are not counted in the rate schedule. They are a cushion against behavior risk. | 10, 14 |
@@ -61,7 +62,7 @@ poverty rose 5.1 points at step 1, low- and middle-income single workers lost
 | Period | Years after passage | What happens |
 |---|---|---|
 | **Phase 1** | Year 1 = the tax year after passage | Flat tax replaces income and payroll taxes. UBI for children and people 65+. Floors for Social Security beneficiaries. Simple EITC (today's amounts, including the small childless EITC). Earnings exemption of $16,100 per worker **(v3)**. Programs kept. |
-| **Phase 2** | Years 2 to 6 | Partial UBI for adults 18-64 in five equal steps. Programs count the new UBI and shrink; continuing programs phase in counting of the child and senior UBI **(v3)**. EITC reduced by half of the partial UBI **(v3)**. Earnings exemption shrinks 20% per step **(v3)**. Employer health premiums enter the tax base in steps. |
+| **Phase 2** | Years 2 to 6 | Partial UBI for adults 18-64 in five equal steps. Programs count the new UBI and shrink; they phase in counting of the child and senior UBI **(v3)**. EITC reduced by half of the partial UBI **(v3)**. Earnings exemption shrinks 20% per step **(v3)**. Employer health premiums enter the tax base in steps. |
 | Rate ceiling **(v3)** | From step 4 while the trust funds last; with employer payroll pass-through the model needs it only from step 5 (Section 12.2) | Flat rate held at 35% by drawing down the OASDI and Medicare HI trust funds (Section 10a). |
 | Safety-check delays | Up to year 8 | At most two one-year delays (Section 10). |
 | **End state** | After the last step | Full UBI for all. SNAP, TANF, WIC and the EITC end. |
@@ -428,9 +429,9 @@ prevent double tax, credits that significantly reduce negative externalities
 
 | Program | Phase 1 | Phase 2 | End state |
 |---|---|---|---|
-| SNAP | Kept | Counts the new working-age UBI only **(v3)**, shrinks | Ends |
-| TANF | Kept | Counts the new working-age UBI only **(v3)**, shrinks | Ends |
-| WIC | Kept | Counts the new working-age UBI only **(v3)** | Ends |
+| SNAP | Kept | Counts the working-age UBI; child and senior UBI phased in 20% per step **(v3)**, shrinks | Ends |
+| TANF | Kept | Counts the working-age UBI; child and senior UBI phased in 20% per step **(v3)**, shrinks | Ends |
+| WIC | Kept | Counts the working-age UBI; child and senior UBI phased in 20% per step **(v3)** | Ends |
 | Housing aid | Kept | Counts the working-age UBI; child and senior UBI phased in 20% per step **(v3)** (rent = 30% of income) | New vouchers until **year 18 after passage**, then attrition |
 | ACA premium credits | Kept | Count the working-age UBI; child and senior UBI phased in 20% per step **(v3)** | **Kept, counting the UBI** |
 | Unemployment insurance | Kept | Becomes the short top-up (7.4) | Short top-up |
@@ -449,8 +450,8 @@ prevent double tax, credits that significantly reduce negative externalities
 | Item | Rule | Status |
 |---|---|---|
 | Programs that count the UBI as income | All income-tested programs, **except** SSI and Medicaid | Decided |
-| How much they count **(v3)** | Two parts of the UBI are treated differently. **Working-age UBI** (the partial UBI of adults 18-64 from phase 2): counted in full from step 1. **Child and senior UBI** (the child UBI, the UBI of people 65+, and the UBI floors of survivor, dependent and SSDI beneficiaries, all paid from phase 1): programs that **end at step 5** (SNAP, TANF, WIC) never count it; programs that **continue** count 20% at step 1, 40% at step 2, 60% at step 3, 80% at step 4 and 100% from step 5. | Decided |
-| Why **(v3)** | In the v2 model, counting the child and senior UBI all at once at step 1 cut SNAP from $95B to $41B and raised child poverty 5.1 points. | - |
+| How much they count **(v3)** | Two parts of the UBI are treated differently. **Working-age UBI** (the partial UBI of adults 18-64 from phase 2): counted in full from step 1. **Child and senior UBI** (the child UBI, the UBI of people 65+, and the UBI floors of survivor, dependent and SSDI beneficiaries, all paid from phase 1): all programs that count the UBI, those that end at step 5 (SNAP, TANF, WIC) and those that continue, count 20% at step 1, 40% at step 2, 60% at step 3, 80% at step 4 and 100% from step 5. | Decided |
+| Why **(v3)** | In the v2 model, counting the child and senior UBI all at once at step 1 cut SNAP from $95B to $41B and raised child poverty 5.1 points. An earlier v3 draft let SNAP and WIC never count the child and senior UBI. Then families with children or people 65+ kept most of their SNAP to step 4 (SNAP was still $30B) and lost all of it at step 5, with no new UBI to replace it: poverty rose from 5.0% to 5.3% (Section 13, item 7). When SNAP and WIC phase in the count, these families lose SNAP a little at each step instead. | - |
 | Medicaid | Does not count the UBI (avoids the 138% of poverty cliff) | Decided |
 | Medicare | For everyone 65+, no 40-quarter work requirement | Decided |
 | Medicare for noncitizens | Same eligibility as the UBI (citizens and qualified residents). Noncitizens already on Medicare at passage keep it. | Decided |
@@ -563,7 +564,8 @@ Findings:
   5-15%.
 - The rate is above the 35% ceiling only at step 5 (by 0.6 points, about
   $135B).
-- Poverty rises from 5.0% at step 4 to 5.3% at step 5 (see Section 13).
+- Poverty rises from 5.0% at step 4 to 5.3% at step 5. These results are from
+  before the fix in Section 13, item 7; a new run with the fix is still to do.
 
 ### 12.3 Estimates from the v2 discussion
 
@@ -601,10 +603,15 @@ Left for later:
 6. How the affordable housing money is split among states (today's
    Low-Income Housing Tax Credit formula, per person, is the simple default)
    (8.4, 9.3).
-7. The step 5 bump (model result, 12.2): poverty rises from 5.0% to 5.3% and
-   child poverty 1.3 points, because SNAP, WIC, the EITC and the last part of
-   the exemption end in the same year. Options: end SNAP and WIC in year 7,
-   or cut them in two steps; or keep a small exemption to year 7.
+7. **Decided:** the step 5 bump (model result, 12.2). Poverty rose from 5.0%
+   at step 4 to 5.3% at step 5: child poverty rose 1.3 points and 65+
+   poverty 0.9 points, while poverty of adults 18-64 kept falling. Cause:
+   SNAP and WIC never counted the child and senior UBI, so these families
+   kept most of their SNAP to step 4 (SNAP was still $30B) and lost all of it
+   at step 5, with no new UBI to replace it. Fix: SNAP and WIC count the UBI the same
+   way as the continuing programs: the working-age UBI in full, plus 20% per
+   step of the child and senior UBI (9.2). The model has the fix; the new run
+   is still to do.
 
 ---
 
@@ -649,7 +656,7 @@ imputed on Populace.
 
 | Area | v2 model | v3 |
 |---|---|---|
-| Programs counting the UBI | All UBI counted in SNAP, school meals, WIC, housing and ACA from step 1 | Split the UBI into working-age and child/senior parts. SNAP and WIC count the working-age part only; school meals, housing and ACA count the working-age part plus 20% x step of the child/senior part |
+| Programs counting the UBI | All UBI counted in SNAP, school meals, WIC, housing and ACA from step 1 | Split the UBI into working-age and child/senior parts. SNAP, WIC, school meals, housing and ACA count the working-age part plus 20% x step of the child/senior part (`flatubi_ubi_counted_cont`). An earlier v3 version let SNAP and WIC count the working-age part only (Section 13, item 7) |
 | Phase 2 EITC | max(EITC - adults' partial UBI, 0) | max(EITC - 0.5 x adults' partial UBI, 0) |
 | Childless EITC, phase 1 | Today's childless EITC (PolicyEngine) | No change |
 | Earnings exemption | None | Per person 18-64: subtract min(earnings, exemption) from the flat tax base; exemption = $16,100 x (1 - step/5); earnings = wages + net self-employment income |

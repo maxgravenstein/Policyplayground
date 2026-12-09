@@ -73,4 +73,5 @@ data:
 
 run:
   isolate_simulations: true
-  skip_medicaid: true          # needs more memory than 15 GB on Populace
+  skip_medicaid: false         # Medicaid needs more than 15 GB on Populace: use a 32 GB machine or larger.
+                               # If it runs out of memory, the run goes on and reports Medicaid as not computed.

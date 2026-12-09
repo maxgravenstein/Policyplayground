@@ -49,7 +49,7 @@ class PolicyV2:
     earnings_exemption: float = 0.0     # per person 18-64, this stage
     eitc_offset_share: float = 1.0      # v2: higher of; v3: 0.5
     count_split: bool = False           # v3: count working-age and child/senior UBI differently
-    count_share: float = 1.0            # v3: share of child/senior UBI counted by continuing programs
+    count_share: float = 1.0            # v3: share of child/senior UBI that programs count
     payroll_to_wages: bool = True       # employer payroll tax saved goes to workers as pay
 
     # Attributes the shared output code reads.

@@ -427,12 +427,15 @@ def _isolated(isolate: bool, fn_name: str, *args):
             return pickle.load(f)
 
 
-def _baseline_cache_key(path: Path, year: int, mtr: bool) -> str:
+def _baseline_cache_key(path: Path, year: int, mtr: bool, skip: tuple = ()) -> str:
+    """Key for the cached baseline. It includes the skipped values (`skip`),
+    so a baseline made without Medicaid is not used for a run with Medicaid."""
     info = {
         "data": str(path),
         "size": path.stat().st_size,
         "year": year,
         "mtr": mtr,
+        "skip": sorted(skip),
         "versions": package_versions(),
         "variables": HOUSEHOLD_VARIABLES + PERSON_VARIABLES,
         "schema": 5,  # 5: MTR on the employer's cost (includes employer payroll tax)
@@ -452,7 +455,7 @@ def run_baseline(cfg: dict[str, Any], year: int, mtr: bool = True, log=print) ->
     path = dataset_path(cfg)
     cache_dir = ROOT / "outputs" / ".cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    cache = cache_dir / f"baseline_{year}_{_baseline_cache_key(path, year, mtr)}.pkl"
+    cache = cache_dir / f"baseline_{year}_{_baseline_cache_key(path, year, mtr, _skip(cfg))}.pkl"
     if cache.exists():
         log(f"  baseline: from cache {cache.name}")
         with open(cache, "rb") as f:

@@ -70,14 +70,23 @@ def test_eitc_offset_is_half_of_partial_ubi():
     assert r3("flatubi_simple_eitc")[0] == pytest.approx(max(r1("flatubi_simple_eitc")[0] - 0.5 * U / 5, 0))
 
 
-def test_snap_counts_only_working_age_ubi_in_v3():
+def test_snap_and_wic_count_ubi_like_continuing_programs_in_v3():
+    # Open item 13.7: SNAP and WIC count the working-age UBI in full plus 20%
+    # per step of the child and senior UBI, as the continuing programs do.
+    tbs, _ = system("v3.yaml", "v3_step1")
+    params = tbs.parameters(f"{YEAR}-01-01")
+    assert "flatubi_ubi_counted_cont" in params.gov.usda.snap.income.sources.unearned
+    assert "flatubi_ubi_counted_cont" in params.gov.usda.wic.income.sources
+    assert "flatubi_ubi_counted_end" not in tbs.variables
     people = {"p": {"age": 30, "employment_income": 20000}, "c1": {"age": 4}, "c2": {"age": 7}}
     r2, _ = run(people, "v2.yaml", "v2_step1")
     r3, _ = run(people, "v3.yaml", "v3_step1")
-    assert r3("flatubi_ubi_counted_end").sum() == pytest.approx(U / 5)  # parent only, not the children
     assert r3("snap").sum() > r2("snap").sum()
-    # Continuing programs count 20% of the child UBI at step 1.
+    # Step 1 counts 20% of the child UBI.
     assert r3("flatubi_ubi_counted_cont").sum() == pytest.approx(U / 5 + 0.2 * 6000)
+    # Step 5 counts all UBI.
+    r5, _ = run(people, "v3.yaml", "v3_step5")
+    assert r5("flatubi_ubi_counted_cont").sum() == pytest.approx(r5("flatubi_ubi").sum())
 
 
 def test_employer_payroll_tax_paid_as_wages():
@@ -99,3 +108,19 @@ def test_payroll_passthrough_respects_wage_cap():
 
     cap = CountryTaxBenefitSystem().parameters(f"{YEAR}-01-01").gov.irs.payroll.social_security.cap
     assert r("flatubi_payroll_passthrough")[0] == pytest.approx(0.062 * cap + 0.0145 * 400000)
+
+
+def test_baseline_cache_key_includes_skipped_values(tmp_path):
+    # A baseline cached without Medicaid must not be used for a run with Medicaid.
+    from flatubi.config import load_config
+    from flatubi.run import _baseline_cache_key, _skip
+
+    data = tmp_path / "data.h5"
+    data.write_bytes(b"x" * 10)
+    cfg = load_config(ROOT / "configs" / "v3.yaml")
+    assert _skip(cfg) == ()  # v3 computes Medicaid
+    with_medicaid = _baseline_cache_key(data, YEAR, True, _skip(cfg))
+    cfg["run"]["skip_medicaid"] = True
+    without_medicaid = _baseline_cache_key(data, YEAR, True, _skip(cfg))
+    assert with_medicaid != without_medicaid
+    assert with_medicaid == _baseline_cache_key(data, YEAR, True, ())
