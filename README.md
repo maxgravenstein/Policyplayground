@@ -86,6 +86,12 @@ skip it: a Medicaid simulation that runs out of memory can crash the whole
 machine. `tools/run_v3.sh` does this for you. `configs/v2.yaml` skips
 Medicaid.
 
+On a machine with less memory than a simulation needs, set
+`FLATUBI_SPILL_AT`, for example to 0.6. Then each simulation stores the values
+it computes on disk (in `TMPDIR`) once 60% of the memory is in use. The
+results are the same, but the run is slower. `tools/run_v3.sh` sets this on a
+machine with less than 30 GB.
+
 ## Use
 
 ```bash
@@ -148,9 +154,12 @@ sets it up: Python 3.11, the package, and the Populace data (downloaded when
 the codespace is created, so the first run does not wait for it).
 
 Machine size:
-- **4-core, 16 GB:** runs all stages, but without Medicaid. `tools/run_v3.sh`
-  sees the small memory and skips Medicaid. Personal accounts usually have
-  this machine.
+- **4-core, 16 GB:** runs all stages, but without Medicaid, and more slowly.
+  VS Code uses about 4-6 GB of it, so only about 10 GB is free, and a
+  simulation needs about 13 GB. `tools/run_v3.sh` sees the small memory: it
+  skips Medicaid, and it stores computed values on disk once 60% of the
+  memory is in use (`FLATUBI_SPILL_AT`). Personal accounts usually have this
+  machine.
 - **8-core, 32 GB or 16-core, 64 GB:** also computes Medicaid. GitHub does
   not give these machines to all personal accounts. To get them, ask GitHub
   Support (github.com/support) to enable larger Codespaces machine types for
@@ -162,6 +171,11 @@ Machine size:
 2. Create the codespace: on the repository page, Code > Codespaces > ... >
    New with options. Choose the branch with this setup (the default branch,
    after the merge) and the largest machine in the list.
+
+   To save memory, do not open large files, and turn off the extensions that
+   you do not need (Extensions panel: Ctrl+Shift+X > Disable), for example
+   Python, Pylance and Copilot. The devcontainer does not install them, but
+   Settings Sync can add your own extensions.
 3. Start the run, and follow the log:
 
    ```bash
@@ -178,8 +192,10 @@ Machine size:
    get results for all seven stages. If you start it again, it skips the stages
    that already have a `result.pkl` (`--rerun` runs them again).
 4. Time: about 1 hour for the first stage (it also builds the baseline), then
-   about 25 minutes per stage on 4 CPUs. A codespace stops after 12 hours at
-   most.
+   about 25 minutes per stage on 4 CPUs, with all values in memory. With
+   values on disk (16 GB machine) it is slower; nobody has measured by how
+   much yet. The heartbeat lines show the progress. A codespace stops after
+   12 hours at most.
 5. After phase 1, the log says whether Medicaid was computed. On a 16 GB
    machine it says "not computed": this is expected. To get Medicaid, run
    again in a **new** codespace with 32 GB or more: the old codespace has the
@@ -197,7 +213,7 @@ log, delete `outputs/v3/run.log` before you start the script.
 ## Tests
 
 ```bash
-pytest tests/test_v3.py           # 8 single-household tests of the v3 rules, and 2 tests of the Medicaid skip
+pytest tests/test_v3.py           # 8 single-household tests of the v3 rules, 2 of the Medicaid skip, 1 of values on disk
 pytest tests/test_v2.py           # 12 single-household tests of the v2 rules
 pytest tests/test_households.py   # 17 single-household tests of the original spec
 pytest tests/test_outputs.py      # 7 tests of the output tables on a made-up population, seconds

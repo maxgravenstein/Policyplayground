@@ -8,7 +8,9 @@
   "postCreateCommand": "pip install -e \".[dev]\" && python -c \"from flatubi.config import load_config; from flatubi.run import dataset_path; print('Populace data:', dataset_path(load_config('configs/v3.yaml')))\"",
   "customizations": {
     "vscode": {
-      "extensions": ["ms-python.python"]
+      "settings": {
+        "files.watcherExclude": {"**/data/**": true, "**/outputs/**": true}
+      }
     }
   }
 }

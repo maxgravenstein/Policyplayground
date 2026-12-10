@@ -136,3 +136,22 @@ def test_skip_medicaid_from_environment(monkeypatch):
     assert _skip(cfg) == ()
     monkeypatch.setenv("FLATUBI_SKIP_MEDICAID", "1")
     assert _skip(cfg) == ("medicaid",)
+
+
+def test_values_on_disk_match_values_in_memory():
+    # tools/run_v3.sh stores computed values on disk on a small machine
+    # (FLATUBI_SPILL_AT). The results must be the same.
+    from policyengine_us import Simulation
+
+    from flatubi.run import enable_disk_spill
+
+    tbs, _ = system("v3.yaml", "v3_step5")
+    people = {"p": {"age": 30, "employment_income": 20000}, "c1": {"age": 4}, "s": {"age": 70, "social_security_retirement": 9000}}
+    names = ["household_net_income", "spm_unit_net_income", "snap", "flat_tax", "basic_income", "aca_ptc", "flatubi_ubi_counted_cont"]
+    memory = Simulation(situation=copy.deepcopy(situation(people)), tax_benefit_system=tbs)
+    disk = Simulation(situation=copy.deepcopy(situation(people)), tax_benefit_system=tbs)
+    enable_disk_spill(disk, 0.0)  # every computed number value goes to disk
+    for name in names:
+        assert np.asarray(disk.calculate(name, YEAR), float) == pytest.approx(np.asarray(memory.calculate(name, YEAR), float))
+    on_disk = [h for pop in disk.populations.values() for h in pop._holders.values() if h._disk_storage is not None and h._disk_storage.get_known_periods()]
+    assert len(on_disk) > 100
