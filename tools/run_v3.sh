@@ -1,15 +1,23 @@
 #!/usr/bin/env bash
-# Run all spec v3 stages on Populace data, one after the other.
+# Run all spec v3 stages on Populace data.
 #
-# Usage: tools/run_v3.sh [--rerun]
+# Usage: tools/run_v3.sh [--rerun] [--jobs N]
 #   --rerun   run a stage again even if it already has a result.pkl
+#   --jobs N  run up to N stages at the same time (default: from the memory)
 #
 # In a codespace, start it in the background and follow the log:
 #   nohup tools/run_v3.sh &
 #   tail -f outputs/v3/run.log
 #
-# Each stage writes outputs/v3/<stage>_2026/. The first stage also builds the
-# baseline (cached in outputs/.cache/). The script stops on the first error.
+# Each stage writes outputs/v3/<stage>_2026/. The baseline is cached in
+# outputs/.cache/.
+# On a large machine, the script first builds the baseline, then runs several
+# stages at the same time: one per FLATUBI_STAGE_GB (default 48) GB of memory,
+# at most 7. Each stage then writes its own log, outputs/v3/logs/<stage>.log,
+# and run.log shows when each stage starts and ends. If a stage fails, the
+# other stages go on, and the script stops after them. With one stage at a
+# time (less than 2 x FLATUBI_STAGE_GB GB, or --jobs 1), all output goes to
+# run.log, and the script stops on the first error.
 # Medicaid needs more than 16 GB. On a machine with less than 30 GB of memory,
 # the script skips Medicaid (FLATUBI_SKIP_MEDICAID=1), because a Medicaid
 # simulation that runs out of memory can crash the whole machine.
@@ -20,12 +28,20 @@
 set -euo pipefail
 
 RERUN=0
+JOBS=${FLATUBI_JOBS:-}
 STEP5_WARNING=
-for arg in "$@"; do
+while [ $# -gt 0 ]; do
+  arg=$1
+  shift
   case "$arg" in
     --rerun) RERUN=1 ;;
-    -h|--help) sed -n 2,16p "$0"; exit 0 ;;
-    *) echo "Unknown option: $arg (use --rerun)"; exit 2 ;;
+    --jobs)
+      JOBS=${1:-}
+      shift || true
+      if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]]; then echo "--jobs needs a number, 1 or more"; exit 2; fi
+      ;;
+    -h|--help) sed -n 2,26p "$0"; exit 0 ;;
+    *) echo "Unknown option: $arg (use --rerun or --jobs N)"; exit 2 ;;
   esac
 done
 
@@ -35,6 +51,7 @@ OUT=outputs/v3
 YEAR=2026
 LOG=$OUT/run.log
 STAGE_FILE=$OUT/.run_stage
+STAGE_LOGS=$OUT/logs
 # Order: phase 1 and the step 4 -> step 5 check first, then the rest.
 STAGES=(v3_phase1 v3_step4 v3_step5 v3_step1 v3_step2 v3_step3 v3_longrun)
 
@@ -61,6 +78,15 @@ if [ "$MEM_GB" -lt 30 ]; then
 else
   echo "Memory: $MEM_GB GB ($FREE_GB GB available). Medicaid is computed if configs/v3.yaml does not skip it."
 fi
+
+# How many stages run at the same time.
+STAGE_GB=${FLATUBI_STAGE_GB:-48}
+if [ -z "$JOBS" ]; then
+  JOBS=$(( MEM_GB / STAGE_GB ))
+  if [ "$JOBS" -lt 1 ]; then JOBS=1; fi
+  if [ "$JOBS" -gt "${#STAGES[@]}" ]; then JOBS=${#STAGES[@]}; fi
+fi
+echo "Stages at the same time: $JOBS (one per $STAGE_GB GB of memory, FLATUBI_STAGE_GB; or --jobs N)."
 
 # Heartbeat every 5 minutes: time, stage and memory. The output also keeps
 # the codespace from going idle.
@@ -90,12 +116,16 @@ trap finish EXIT
 
 result_of() { echo "$OUT/$1_$YEAR/result.pkl"; }
 
+# True if the stage must run (no result.pkl, or --rerun).
+needs_run() {
+  [ "$RERUN" -eq 1 ] || [ ! -f "$(result_of "$1")" ]
+}
+
+# One stage, output to the screen and run.log (one stage at a time).
 run_stage() {
   local stage=$1
-  local pkl
-  pkl=$(result_of "$stage")
-  if [ -f "$pkl" ] && [ "$RERUN" -eq 0 ]; then
-    echo "--- $stage: skipped, $pkl exists (use --rerun to run it again)"
+  if ! needs_run "$stage"; then
+    echo "--- $stage: skipped, $(result_of "$stage") exists (use --rerun to run it again)"
     return
   fi
   echo "$stage" > "$STAGE_FILE"
@@ -106,16 +136,80 @@ run_stage() {
   echo "--- $stage: done in $(( ($(date +%s) - t0) / 60 )) min"
 }
 
+# Builds the cached baseline before the stages start, so that the stages
+# that run at the same time do not each build it. It is the same baseline
+# that `python -m flatubi run` makes (with MTRs and the same Medicaid
+# setting), so the stages read it from the cache.
+build_baseline() {
+  echo "baseline" > "$STAGE_FILE"
+  local t0
+  t0=$(date +%s)
+  echo "--- baseline: started $(date '+%H:%M:%S')"
+  python - "$CONFIG" "$YEAR" <<'EOF'
+import sys
+from flatubi.config import load_config
+from flatubi.run import run_baseline
+run_baseline(load_config(sys.argv[1]), int(sys.argv[2]), mtr=True, log=lambda m: print(m, flush=True))
+EOF
+  echo "--- baseline: done in $(( ($(date +%s) - t0) / 60 )) min"
+}
+
+# Several stages at the same time. Each writes $STAGE_LOGS/<stage>.log.
+declare -A STAGE_OF=()   # process id -> stage
+declare -A START_OF=()   # stage -> start time
+FAILED=()
+
+show_running() {
+  echo "running: ${STAGE_OF[*]}" > "$STAGE_FILE"
+}
+
+launch_stage() {
+  local stage=$1
+  local log=$STAGE_LOGS/$stage.log
+  START_OF[$stage]=$(date +%s)
+  echo "--- $stage: started $(date '+%H:%M:%S'), log $log"
+  python -m flatubi run --config "$CONFIG" --scenario "$stage" > "$log" 2>&1 &
+  STAGE_OF[$!]=$stage
+  show_running
+}
+
+# Waits for one running stage to end.
+reap_stage() {
+  local pid= code=0 stage
+  wait -n -p pid "${!STAGE_OF[@]}" || code=$?
+  stage=${STAGE_OF[$pid]}
+  unset "STAGE_OF[$pid]"
+  local min=$(( ($(date +%s) - START_OF[$stage]) / 60 ))
+  if [ "$code" -eq 0 ]; then
+    echo "--- $stage: done in $min min"
+  else
+    echo "--- $stage: FAILED after $min min, exit code $code. Last lines of $STAGE_LOGS/$stage.log:"
+    tail -n 20 "$STAGE_LOGS/$stage.log" | sed 's/^/    /'
+    FAILED+=("$stage")
+  fi
+  show_running
+}
+
+# Prints, for each result.pkl given, whether Medicaid was computed.
 check_medicaid() {
-  python - "$(result_of v3_phase1)" <<'EOF'
-import pickle, sys
-with open(sys.argv[1], "rb") as f:
-    res = pickle.load(f)
-missing = set(res.baseline.meta.get("not_computed", [])) | set(res.reform.meta.get("not_computed", []))
-if "medicaid" in missing:
-    print("Medicaid: not computed (skipped for low memory, skip_medicaid: true, or out of memory)")
-else:
-    print("Medicaid: computed")
+  python - "$@" <<'EOF'
+import os, pickle, sys
+not_computed = []
+for path in sys.argv[1:]:
+    if not os.path.exists(path):
+        continue
+    with open(path, "rb") as f:
+        res = pickle.load(f)
+    missing = set(res.baseline.meta.get("not_computed", [])) | set(res.reform.meta.get("not_computed", []))
+    stage = os.path.basename(os.path.dirname(path))
+    if "medicaid" in missing:
+        not_computed.append(stage)
+        print(f"Medicaid, {stage}: NOT computed (skipped for low memory, skip_medicaid: true, or out of memory)")
+    else:
+        print(f"Medicaid, {stage}: computed")
+if not_computed and os.environ.get("FLATUBI_SKIP_MEDICAID") != "1":
+    print("WARNING: Medicaid is not computed in " + ", ".join(not_computed) + ". If the machine ran out of memory,")
+    print("delete those folders and start the script again with fewer stages at the same time (--jobs N).")
 EOF
 }
 
@@ -135,25 +229,62 @@ sys.exit(3 if s5["All people"] - s4["All people"] > 0.05 else 0)
 EOF
 }
 
-for stage in "${STAGES[@]}"; do
-  run_stage "$stage"
-  if [ "$stage" = v3_phase1 ]; then
-    check_medicaid
-  fi
-  if [ "$stage" = v3_step5 ]; then
-    if check_step5_poverty; then
-      echo "Poverty does not rise at step 5."
-    else
-      code=$?
-      if [ "$code" -ne 3 ]; then
-        exit "$code"
-      fi
-      STEP5_WARNING="WARNING: poverty still rises from step 4 to step 5. Check the step 5 fix (spec v3, item 13.7)."
-      echo "$STEP5_WARNING"
-      echo "The run goes on, to give results for all stages."
+step5_check() {
+  if check_step5_poverty; then
+    echo "Poverty does not rise at step 5."
+  else
+    code=$?
+    if [ "$code" -ne 3 ]; then
+      exit "$code"
     fi
+    STEP5_WARNING="WARNING: poverty still rises from step 4 to step 5. Check the step 5 fix (spec v3, item 13.7)."
+    echo "$STEP5_WARNING"
+    echo "The run goes on, to give results for all stages."
   fi
-done
+}
+
+if [ "$JOBS" -eq 1 ]; then
+  for stage in "${STAGES[@]}"; do
+    run_stage "$stage"
+    if [ "$stage" = v3_phase1 ]; then
+      check_medicaid "$(result_of v3_phase1)"
+    fi
+    if [ "$stage" = v3_step5 ]; then
+      step5_check
+    fi
+  done
+else
+  TODO=()
+  for stage in "${STAGES[@]}"; do
+    if needs_run "$stage"; then
+      TODO+=("$stage")
+    else
+      echo "--- $stage: skipped, $(result_of "$stage") exists (use --rerun to run it again)"
+    fi
+  done
+  if [ "${#TODO[@]}" -gt 0 ]; then
+    build_baseline
+    mkdir -p "$STAGE_LOGS"
+    for stage in "${TODO[@]}"; do
+      while [ "${#STAGE_OF[@]}" -ge "$JOBS" ]; do
+        reap_stage
+      done
+      launch_stage "$stage"
+    done
+    while [ "${#STAGE_OF[@]}" -gt 0 ]; do
+      reap_stage
+    done
+  fi
+  PKLS=()
+  for stage in "${STAGES[@]}"; do PKLS+=("$(result_of "$stage")"); done
+  check_medicaid "${PKLS[@]}"
+  if [ "${#FAILED[@]}" -gt 0 ]; then
+    echo "These stages failed: ${FAILED[*]}. See their logs in $STAGE_LOGS/."
+    echo "Start the script again: it runs only the stages that have no result.pkl."
+    exit 1
+  fi
+  step5_check
+fi
 
 echo "summary" > "$STAGE_FILE"
 echo "--- summary: $OUT/stages.md"

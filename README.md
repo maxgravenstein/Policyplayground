@@ -207,6 +207,33 @@ Machine size:
    command at the end of `run.log`). Then commit and push `outputs/v3/`: the
    tables, `stages.md` and `run.log` (`result.pkl` is not in git).
 
+## Run on a large cloud server (fast)
+
+On a machine with a lot of memory, `tools/run_v3.sh` runs the stages at the
+same time:
+
+1. It builds the baseline first (about 35 to 60 minutes). It is cached in
+   `outputs/.cache/`.
+2. Then it starts one stage per 48 GB of memory, at most all 7 stages. On
+   384 GB, all 7 stages run at the same time, so the whole run takes about
+   as long as the baseline plus one stage (about 1.5 to 2 hours).
+
+Each stage writes its own log, `outputs/v3/logs/<stage>.log`. `run.log`
+shows when each stage starts and ends, and the heartbeat shows the stages
+that run. If a stage fails, the other stages go on; at the end the script
+lists the failed stages and stops. Start it again to run only the stages
+that have no `result.pkl`. At the end it shows, for each stage, whether
+Medicaid was computed.
+
+To change the number of stages at the same time, use `--jobs N`, or set
+`FLATUBI_STAGE_GB` (the memory for each stage, default 48). Nobody has
+measured the memory of a stage with Medicaid yet. If Medicaid is "NOT
+computed" in some stages on a large machine, the machine ran out of memory:
+delete those stage folders and start again with a lower `--jobs`.
+
+Server used: Azure Spot `Standard_E48as_v5` (48 CPUs, 384 GB), about
+$0.57 an hour in December 2026. Setup steps are in the project notes.
+
 `run.log` keeps earlier attempts: the script adds to it. To start a fresh
 log, delete `outputs/v3/run.log` before you start the script.
 
@@ -252,7 +279,7 @@ src/flatubi/
     social_security.py   original spec: Social Security above the UBI
     datafix.py       data fix used in baseline and reform
 tools/
-  run_v3.sh          run all v3 stages, check step 5 poverty, pack the results
+  run_v3.sh          run all v3 stages (several at a time on a large machine), check step 5 poverty, pack the results
   summary_v2.py      stage comparison table for v2 and v3
   *_usc26.py         tax code measure
 tests/
