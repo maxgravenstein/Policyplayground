@@ -46,11 +46,20 @@ echo "=== run_v3.sh started $(date '+%Y-%m-%d %H:%M:%S') (rerun=$RERUN) ==="
 echo "starting" > "$STAGE_FILE"
 
 MEM_GB=$(awk '/^MemTotal:/ {printf "%.0f", $2 / 1e6}' /proc/meminfo)
+FREE_GB=$(awk '/^MemAvailable:/ {printf "%.1f", $2 / 1e6}' /proc/meminfo)
+# Computed values that do not fit in memory go to disk, in this folder.
+export TMPDIR="$PWD/outputs/.cache/tmp"
+rm -rf "$TMPDIR"
+mkdir -p "$TMPDIR"
 if [ "$MEM_GB" -lt 30 ]; then
   export FLATUBI_SKIP_MEDICAID=1
-  echo "Memory: $MEM_GB GB. Medicaid needs more than 16 GB, so this run skips it (FLATUBI_SKIP_MEDICAID=1)."
+  # A simulation needs about 13 GB if it keeps all values in memory. With
+  # VS Code running, a 16 GB machine has only about 10 GB free.
+  export FLATUBI_SPILL_AT=0.6
+  echo "Memory: $MEM_GB GB ($FREE_GB GB available). Medicaid needs more than 16 GB, so this run skips it (FLATUBI_SKIP_MEDICAID=1)."
+  echo "Computed values go to disk once 60% of the memory is in use (FLATUBI_SPILL_AT=0.6). This is slower."
 else
-  echo "Memory: $MEM_GB GB. Medicaid is computed if configs/v3.yaml does not skip it."
+  echo "Memory: $MEM_GB GB ($FREE_GB GB available). Medicaid is computed if configs/v3.yaml does not skip it."
 fi
 
 # Heartbeat every 5 minutes: time, stage and memory. The output also keeps

@@ -292,11 +292,55 @@ def _reform_class(policy: Policy | None):
     return build_reform(policy)
 
 
-def simulate_part(path: str, policy: Policy | None, year: int, hh_names: list, person_names: list) -> SimResult:
-    """One simulation computing only the given variables."""
+def enable_disk_spill(sim, share: float) -> None:
+    """Store computed values on disk, not in memory, once the machine's
+    memory use is above `share` (0 to 1).
+
+    PolicyEngine keeps every computed value in memory: on Populace that is
+    about 13 GB. With this, the values computed after the limit go to disk
+    (numpy files in the temporary folder, TMPDIR), so the simulation fits on
+    a 16 GB machine. It is slower. Uses PolicyEngine's MemoryConfig. The
+    simulation makes its holders when it is built, before MemoryConfig can be
+    set, so this turns on disk storage in each holder. Only number values go
+    to disk: text values cannot be read back from numpy files.
+    """
+    import warnings
+
+    from policyengine_core.experimental import MemoryConfig
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # "experimental" warning
+        sim.memory_config = MemoryConfig(max_memory_occupation=share)
+    for population in sim.populations.values():
+        for holder in population._holders.values():
+            if holder.variable.value_type not in (float, int, bool):
+                continue
+            if holder._disk_storage is None:
+                holder._disk_storage = holder.create_disk_storage()
+            holder._on_disk_storable = True
+
+
+def _spill_share() -> float | None:
+    """FLATUBI_SPILL_AT, for example 0.6: store computed values on disk once
+    60% of the machine's memory is in use. tools/run_v3.sh sets it on a
+    machine with less than 30 GB. Not set: all values stay in memory."""
+    value = os.environ.get("FLATUBI_SPILL_AT")
+    return float(value) if value else None
+
+
+def _microsimulation(path: str, policy: Policy | None):
     from policyengine_us import Microsimulation
 
     sim = Microsimulation(dataset=path, reform=_reform_class(policy))
+    share = _spill_share()
+    if share is not None:
+        enable_disk_spill(sim, share)
+    return sim
+
+
+def simulate_part(path: str, policy: Policy | None, year: int, hh_names: list, person_names: list) -> SimResult:
+    """One simulation computing only the given variables."""
+    sim = _microsimulation(path, policy)
     return extract(sim, year, reform=policy is not None, hh_names=hh_names, person_names=person_names)
 
 
@@ -351,9 +395,7 @@ def simulate_frames(path: str, policy: Policy | None, year: int, isolate: bool =
 def simulate_bumped_net(path: str, policy: Policy | None, year: int, wages: np.ndarray, extra=()):
     """Household net income, and the household sum of the `extra`
     variables, with wages before the pass-through set to `wages` (for the MTR)."""
-    from policyengine_us import Microsimulation
-
-    sim = Microsimulation(dataset=path, reform=_reform_class(policy))
+    sim = _microsimulation(path, policy)
     sim.set_input("employment_income_before_lsr", year, wages)
     net = _calc(sim, "household_net_income", year, map_to="household")
     total = sum((_calc(sim, v, year, map_to="household") for v in extra), np.zeros_like(net))
