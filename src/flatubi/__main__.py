@@ -4,6 +4,7 @@
     python -m flatubi solve-rate --config config.yaml
     python -m flatubi compare --configs a.yaml b.yaml
     python -m flatubi baseline-check --config config.yaml
+    python -m flatubi behavior --config configs/v3.yaml --scenario v3_step5
 """
 
 from __future__ import annotations
@@ -125,6 +126,43 @@ def cmd_report(args) -> int:
     return 0
 
 
+def cmd_behavior(args) -> int:
+    """Spec v2/v3: the saved static run again, with the rough work response
+    (outputs.work_response_v2). No new simulation: it needs the result.pkl
+    of `run` (with MTRs) and takes seconds. Writes <output_dir>_behavior/."""
+    cfg = load_config(args.config)
+    src = out_dir_for(cfg, args.scenario)
+    with open(src / "result.pkl", "rb") as f:
+        res = pickle.load(f)
+    if "mtr" not in res.reform.person or "mtr" not in res.baseline.person:
+        _log(f"{src}/result.pkl has no MTRs (run without --no-mtr): no work response.")
+        return 1
+    b = cfg.setdefault("behavior", {})
+    b["enabled"] = True
+    for key, value in [
+        ("elasticity_low_income", args.e_low),
+        ("elasticity_high_income", args.e_high),
+        ("elasticity_income", args.e_income),
+    ]:
+        if value is not None:
+            b[key] = value
+    res.policy.raw = cfg
+    name = src.name if not args.output_name else args.output_name
+    out_dir = ROOT / (args.output_dir or f"{cfg.get('output_dir', 'outputs')}_behavior") / name
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tables, solve, path = _finish(res, out_dir)
+    budget = tables["budget"].set_index("item")
+    earn = budget.loc["Work response: change in earnings", "difference"] if "Work response: change in earnings" in budget.index else float("nan")
+    _log(
+        f"Scenario {res.policy.scenario}: elasticities low {b.get('elasticity_low_income', 0.25)}, "
+        f"high {b.get('elasticity_high_income', 0.5)}, income {b.get('elasticity_income', 0.0)}"
+    )
+    _log(f"Revenue-neutral rate with the work response: {solve.rate_pct:.2f}% (converged: {solve.converged})")
+    _log(f"Change in earnings at that rate: {earn:+,.1f} B")
+    _log(f"Report: {path}")
+    return 0 if solve.converged else 1
+
+
 def cmd_solve(args) -> int:
     from flatubi import solver
 
@@ -202,6 +240,15 @@ def main(argv=None) -> int:
     rp.add_argument("--config", default="config.yaml")
     rp.add_argument("--scenario", choices=SCENARIO_CHOICES)
     rp.set_defaults(fn=cmd_report)
+    bh = sub.add_parser("behavior", help="saved run again with the rough work response (spec v2/v3)")
+    bh.add_argument("--config", default="configs/v3.yaml")
+    bh.add_argument("--scenario", choices=SCENARIO_CHOICES)
+    bh.add_argument("--e-low", type=float, help="substitution elasticity, earnings up to the threshold")
+    bh.add_argument("--e-high", type=float, help="substitution elasticity, earnings above the threshold")
+    bh.add_argument("--e-income", type=float, help="income elasticity (negative, for example -0.05)")
+    bh.add_argument("--output-dir", help="default: <output_dir>_behavior, for example outputs/v3_behavior")
+    bh.add_argument("--output-name", help="folder name in the output dir (default: <scenario>_<year>)")
+    bh.set_defaults(fn=cmd_behavior)
     b = sub.add_parser("baseline-check", help="print baseline totals against published totals")
     b.add_argument("--config", default="config.yaml")
     b.set_defaults(fn=cmd_baseline)

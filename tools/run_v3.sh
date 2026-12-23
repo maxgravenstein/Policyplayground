@@ -291,6 +291,18 @@ echo "--- summary: $OUT/stages.md"
 python tools/summary_v2.py "$OUT" > "$OUT/stages.md"
 cat "$OUT/stages.md"
 
+# The same stages with the rough work response (configs/v3.yaml, behavior).
+# No new simulation: seconds per stage. Writes outputs/v3_behavior/.
+echo "behavior" > "$STAGE_FILE"
+echo "--- behavior: outputs/v3_behavior/"
+for stage in "${STAGES[@]}"; do
+  if [ -f "$(result_of "$stage")" ]; then
+    python -m flatubi behavior --config "$CONFIG" --scenario "$stage" | grep -E "^(Revenue-neutral|Change in earnings)" | sed "s/^/  $stage: /" \
+      || echo "  $stage: behavior step FAILED (the static results are not affected)"
+  fi
+done
+python tools/summary_v2.py outputs/v3_behavior > outputs/v3_behavior/stages.md || true
+
 # The result.pkl files are in .gitignore: pack them to download.
 ARCHIVE=outputs/v3_results_$(date +%Y%m%d).tar.gz
 tar -czf "$ARCHIVE" "$OUT"/*/result.pkl

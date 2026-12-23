@@ -231,6 +231,27 @@ measured the memory of a stage with Medicaid yet. If Medicaid is "NOT
 computed" in some stages on a large machine, the machine ran out of memory:
 delete those stage folders and start again with a lower `--jobs`.
 
+## Work response (behavior)
+
+The stages run static: people do not change how much they work. After the
+stages, `tools/run_v3.sh` runs each saved stage again with a rough work
+response, into `outputs/v3_behavior/` (with its own `stages.md`). This needs
+no new simulation and takes seconds per stage, because it uses the saved
+`result.pkl` and its marginal tax rates (MTRs).
+
+For each person with wages, earnings change by
+`((1 - new MTR) / (1 - old MTR)) ^ e_sub x (1 + e_inc x change in household net income)`.
+The old MTR is current law, the new MTR is the reform's at the solved flat
+rate. Programs and other taxes are not simulated again: each extra dollar of
+earnings loses (new MTR - flat rate) to them. The flat rate is solved again
+for revenue neutrality with the response. The elasticities are in
+`configs/v3.yaml` (`behavior`). To try other values on a saved run:
+
+```bash
+python -m flatubi behavior --config configs/v3.yaml --scenario v3_step5 \
+  --e-low 0.4 --e-high 0.8 --e-income -0.1 --output-dir outputs/v3_behavior_high
+```
+
 Server used: Azure Spot `Standard_E48as_v5` (48 CPUs, 384 GB), about
 $0.57 an hour in December 2026. Setup steps are in the project notes.
 
@@ -279,7 +300,7 @@ src/flatubi/
     social_security.py   original spec: Social Security above the UBI
     datafix.py       data fix used in baseline and reform
 tools/
-  run_v3.sh          run all v3 stages (several at a time on a large machine), check step 5 poverty, pack the results
+  run_v3.sh          run all v3 stages (several at a time on a large machine), check step 5 poverty, add the work response, pack the results
   summary_v2.py      stage comparison table for v2 and v3
   *_usc26.py         tax code measure
 tests/
