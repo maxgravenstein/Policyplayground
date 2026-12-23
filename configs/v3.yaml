@@ -61,7 +61,15 @@ solver:
   target_net_budget_billions: 0
 
 behavior:
+  # The stages run static (enabled: false). After them, tools/run_v3.sh runs
+  # `python -m flatubi behavior` on each saved stage with these elasticities,
+  # into outputs/v3_behavior/. That takes seconds, so other values can be
+  # tried later without a new simulation (--e-low, --e-high, --e-income).
   enabled: false
+  elasticity_low_income: 0.25    # substitution elasticity, earnings up to the threshold
+  elasticity_high_income: 0.5    # substitution elasticity, earnings above the threshold
+  high_income_threshold: 200000
+  elasticity_income: -0.05       # income elasticity (CBO central estimate is about -0.05)
 
 data:
   label: "Populace US 2024 (build populace-us-2024-spm-20260909, pinned by policyengine-us 2.107.4)"

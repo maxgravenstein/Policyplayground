@@ -677,28 +677,111 @@ def _person_tax_v2(p: pd.DataFrame, rate: float) -> pd.Series:
     return rate * p.flatubi_broad_income.clip(lower=0) - p.flatubi_dividend_credit
 
 
-def with_rate_v2(res: RunResult, rate: float, poverty: bool = True) -> RunResult:
+def behavior_on(res: RunResult) -> bool:
+    return bool(res.policy.raw.get("behavior", {}).get("enabled", False))
+
+
+def _by_household(values: np.ndarray, person_hh: np.ndarray, hh_ids: np.ndarray) -> np.ndarray:
+    """Sum person values by household, in the order of hh_ids."""
+    s = pd.Series(values).groupby(person_hh).sum()
+    return pd.Series(hh_ids).map(s).fillna(0).to_numpy()
+
+
+def work_response_v2(res: RunResult, rate: float) -> tuple[np.ndarray, np.ndarray]:
+    """Rough work response for spec v2/v3, at flat rate `rate`. No new simulation.
+
+    Returns, per person, the change in earnings (dollars) and the part of that
+    change that goes to taxes and lost benefits other than the flat tax.
+
+    Only people with wages in the baseline respond (they have a measured MTR).
+    Their earnings E (wages before the employer pass-through, plus
+    self-employment income) change by the factor
+
+        ((1 - new MTR) / (1 - old MTR)) ^ e_sub       substitution effect
+        x (1 + e_inc x relative change in household net income)   income effect
+
+    old MTR: current law. new MTR: the reform's, measured at the run rate,
+    moved one for one with the rate. e_sub is elasticity_low_income or
+    elasticity_high_income (earnings above high_income_threshold); e_inc is
+    elasticity_income (negative: more income, a little less work). The ratio
+    is capped at 0.25 to 4 and the income change at -100% to +100%.
+    Programs and other taxes are not simulated again: each extra dollar of
+    earnings loses (new MTR - flat rate) to them.
+    """
+    p, b = res.reform.person, res.baseline.person
+    n = len(p)
+    zero = np.zeros(n)
+    if not behavior_on(res) or "mtr" not in p or "mtr" not in b:
+        return zero, zero
+    cfg = res.policy.raw.get("behavior", {})
+    r0 = res.policy.flat_rate
+    wages = p.employment_income.to_numpy(dtype=float)
+    if "flatubi_payroll_passthrough" in p:
+        wages = wages - p.flatubi_payroll_passthrough.to_numpy(dtype=float)
+    earn = np.clip(wages + p.get("self_employment_income", pd.Series(zero)).to_numpy(dtype=float), 0, None)
+    broad = p.flatubi_broad_income.to_numpy(dtype=float)
+    old = b["mtr"].to_numpy(dtype=float)
+    new = p["mtr"].to_numpy(dtype=float) + (rate - r0) * (broad > 0)
+    measured = b.get("mtr_measured", pd.Series(True, index=b.index)).to_numpy(dtype=bool, copy=True)
+    measured = measured & np.isfinite(old) & np.isfinite(new) & (earn > 0)
+    ratio = np.clip(1 - np.nan_to_num(new), 0.05, None) / np.clip(1 - np.nan_to_num(old), 0.05, None)
+    high = earn > float(cfg.get("high_income_threshold", 200000))
+    e_sub = np.where(high, float(cfg.get("elasticity_high_income", 0.5)), float(cfg.get("elasticity_low_income", 0.25)))
+    f_sub = np.clip(ratio, 0.25, 4) ** e_sub
+    e_inc = float(cfg.get("elasticity_income", 0.0))
+    f_inc = np.ones(n)
+    if e_inc:
+        hb, hr = res.baseline.household, res.reform.household
+        ids = hr.household_id.to_numpy()
+        d_tax = _by_household((rate - r0) * np.clip(broad, 0, None), p.household_id.to_numpy(), ids)
+        net_r = pd.Series(hr.household_net_income.to_numpy(dtype=float) - d_tax, index=ids)
+        net_b = pd.Series(hb.household_net_income.to_numpy(dtype=float), index=hb.household_id.to_numpy())
+        nb = p.household_id.map(net_b).to_numpy(dtype=float)
+        nr = p.household_id.map(net_r).to_numpy(dtype=float)
+        rel = np.where(nb > 0, (nr - nb) / np.where(nb > 0, nb, 1), 0.0)
+        f_inc = 1 + e_inc * np.clip(np.nan_to_num(rel), -1, 1)
+    d_earn = np.where(measured, earn * (f_sub * f_inc - 1), 0.0)
+    other = np.where(measured, (np.nan_to_num(new) - rate) * d_earn, 0.0)
+    return d_earn, other
+
+
+def with_rate_v2(res: RunResult, rate: float, poverty: bool = True, behavior: bool | None = None) -> RunResult:
     """Spec v2: recompute the flat tax, net income and SPM poverty at `rate`.
 
     Nothing else in the v2 model depends on the rate: the UBI, the simple
     EITC, the dividend credit and all programs are fixed, and no program
     counts the flat tax. SPM resources move one for one with the flat tax,
     so poverty is exact, not an estimate.
+
+    With the behavior module on (config behavior.enabled, or behavior=True),
+    earnings also change by work_response_v2: the flat tax base, net income
+    and SPM resources move with them. That part is rough, not exact.
     """
     out = copy.copy(res)
     out.reform = copy.copy(res.reform)
     pp = res.reform.person.copy()
     hh = res.reform.household.copy()
+    if behavior is None:
+        behavior = behavior_on(res)
+    d_net = np.zeros(len(pp))
+    if behavior:
+        d_earn, other = work_response_v2(res, rate)
+        pp["flatubi_broad_income"] = pp.flatubi_broad_income + d_earn
+        pp["flatubi_behavior_earnings"] = d_earn
+        pp["flatubi_behavior_other"] = other
+        d_net = d_earn - other  # the flat tax on it is in `delta` below
     old = pp.flatubi_flat_tax
     new = _person_tax_v2(pp, rate)
-    delta = new - old
+    delta = new - old - d_net  # fall in net income
     pp["flatubi_flat_tax"] = new
-    d_hh = delta.groupby(pp.household_id.to_numpy()).sum()
+    d_hh = (new - old).groupby(pp.household_id.to_numpy()).sum()
     d_hh = hh.household_id.map(d_hh).fillna(0).to_numpy()
     for col in ["flat_tax", "flatubi_flat_tax", "household_tax"]:
         if col in hh:
             hh[col] = hh[col] + d_hh
-    hh["household_net_income"] = hh.household_net_income - d_hh
+    hh["household_net_income"] = hh.household_net_income - hh.household_id.map(
+        delta.groupby(pp.household_id.to_numpy()).sum()
+    ).fillna(0).to_numpy()
     if poverty and getattr(res.reform, "spm", None) is not None:
         spm = res.reform.spm.copy()
         d_spm = delta.groupby(pp.spm_unit_id.to_numpy()).sum()
@@ -712,7 +795,7 @@ def with_rate_v2(res: RunResult, rate: float, poverty: bool = True) -> RunResult
     out.reform.household = hh
     out.policy = copy.copy(res.policy)
     out.policy.flat_rate = rate
-    out.meta = dict(res.meta, rate_override=rate, poverty_at_rate=res.policy.flat_rate, poverty_recomputed=poverty)
+    out.meta = dict(res.meta, rate_override=rate, poverty_at_rate=res.policy.flat_rate, poverty_recomputed=poverty, behavior=behavior)
     return out
 
 
@@ -721,7 +804,7 @@ def check_poverty_recompute(res: RunResult) -> float:
     from PolicyEngine's. Should be 0."""
     if getattr(res.reform, "spm", None) is None:
         return float("nan")
-    again = with_rate_v2(res, res.policy.flat_rate)
+    again = with_rate_v2(res, res.policy.flat_rate, behavior=False)
     a = again.reform.person.person_in_poverty.to_numpy() > 0
     b = res.reform.person.person_in_poverty.to_numpy() > 0
     w = res.reform.person.weight.to_numpy()
@@ -762,6 +845,10 @@ def budget_table_v2(res: RunResult, rounded: bool = True) -> pd.DataFrame:
         ("Revenue", "Business tax at 21% (outside the microsimulation)", corp_b, corp_r),
         ("Revenue", "Employer insurance premium (SSDI above the UBI, unemployment top-up)", 0.0, premium),
     ]
+    if "flatubi_behavior_other" in p:
+        rows.append(
+            ("Revenue", "Work response: other taxes and lost benefits (rough)", 0.0, float((p.weight * p.flatubi_behavior_other).sum()))
+        )
     spending = [
         ("UBI (gross)", "basic_income"),
         ("Simple EITC", "flatubi_simple_eitc"),
@@ -800,6 +887,8 @@ def budget_table_v2(res: RunResult, rounded: bool = True) -> pd.DataFrame:
         ("Memo", "Employer payroll tax paid out as wages", 0.0, float((p.weight * p.get("flatubi_payroll_passthrough", 0)).sum())),
         ("Memo", "Net transfer: UBI minus flat tax, where positive", 0.0, net_transfer(res)),
     ]
+    if "flatubi_behavior_earnings" in p:
+        memo.append(("Memo", "Work response: change in earnings", 0.0, float((p.weight * p.flatubi_behavior_earnings).sum())))
     df = pd.concat([df, pd.DataFrame(totals + memo, columns=df.columns)], ignore_index=True)
     df[["baseline", "reform"]] = df[["baseline", "reform"]] / BILLION
     df["difference"] = df.reform - df.baseline
